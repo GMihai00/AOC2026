@@ -1,7 +1,9 @@
 #ifndef DAY1_SOL_HPP
 #define DAY1_SOL_HPP
 
-#include <fstream>
+#include "solver.h"
+
+#include <utility>
 
 struct CompareByNumber {
     bool operator()(const std::pair<long long, long long>& a, const std::pair<long long, long long>& b) const {
@@ -10,7 +12,5 @@ struct CompareByNumber {
         // return a.second > b.second;
     }
 };
-
-extern "C" void solve(std::ifstream &input);
 
 #endif // DAY1_SOL_HPP
