@@ -139,6 +139,24 @@ void backtrack(const std::vector<Operation>& ops, long long nr, std::set<long lo
     }
 }
 
+void backtrack_part2(const std::vector<Operation>& ops, long long nr, std::set<long long>& results)
+{        
+    results.insert(nr);
+    
+    for (int i = 0; i < ops.size(); i++)
+    {
+        auto op = ops[i];
+        auto nr_copy = nr;
+        op(nr_copy);
+        if (nr_copy / 10000 != 0 || results.find(nr_copy) != results.end())
+        {
+            continue;
+        }
+        
+        backtrack_part2(ops, nr_copy, results);
+    }
+}
+
 
 void solve(std::ifstream& input)
 {
@@ -167,5 +185,12 @@ void solve(std::ifstream& input)
     long long sum = 0;
     std::for_each(results.begin(), results.end(), [&](long long result) { sum += result; });
     std::cout << "Part 1: " << sum << '\n';
+    
+    std::set<long long> results2;
+    backtrack_part2(ops, 0, results2);
+    
+    long long sum2 = 0;
+    std::for_each(results2.begin(), results2.end(), [&](long long result) { sum2 += result; });
+    std::cout << "Part 2: " << sum2 << '\n';
     
 }
