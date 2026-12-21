@@ -140,7 +140,8 @@ bool has_neighbor_at_least_two_known_neighbors(long long node, std::map<long lon
     return count >= 2;
 }
 
-void compute_position_for_node(long long node, std::map<long long, std::vector<std::function<void(std::pair<long long, long long>&)>>>& reach_mappings, std::map<long long, std::pair<long long, long long>>& mapping, long long center, bool& ok)
+void compute_position_for_node(long long node, std::map<long long, std::vector<std::function<void(std::pair<long long, long long>&)>>>& reach_mappings, std::map<long long, std::pair<long long, long long>>& mapping, long long center, bool& ok,
+    const std::map<long long, std::pair<long long, long long>>& known_points, std::pair<long long, long long>& offset)
 {
     auto poz = mapping[center];
     
@@ -149,15 +150,23 @@ void compute_position_for_node(long long node, std::map<long long, std::vector<s
         move(poz);
     }
     
-    if (mapping.find(node) != mapping.end() && mapping[node] != poz)
+    if (const auto known = known_points.find(node); known != known_points.end())
     {
-        std::cerr << "Conflict at node " << node << " current mapping: (" << mapping[node].first << ", " << mapping[node].second << ") expected: (" << poz.first << ", " << poz.second << ")" << std::endl;
-        ok = false;
+        const auto& [x, y] = known->second;
+        const std::pair required_offset{x - poz.first, y - poz.second};
+        if (offset.first == 0 && offset.second == 0)
+        {
+            offset = required_offset;
+        }
+        else if (offset != required_offset)
+        {
+            std::cerr << "Conflict at node " << node << ": expected (" << x << ", " << y
+                      << "), got (" << poz.first + offset.first << ", " << poz.second + offset.second << ")" << std::endl;
+            ok = false;
+            return;
+        }
     }
-    else 
-    {
-        mapping[node] = poz;
-    }
+    mapping[node] = poz;
 }
 
 void determine_map_backtrack(std::map<long long, std::pair<long long, long long>>& mapping, long long center, std::map<long long, std::set<long long>>& connections)
@@ -168,11 +177,13 @@ void determine_map_backtrack(std::map<long long, std::pair<long long, long long>
         move_up,
         move_down
     };
-    
+    std::map<long long, std::pair<long long, long long>> known_points;
+    add_known_points(known_points);
     auto map_backup = mapping;
     
     auto permutations = std::vector<std::vector<short>>{};
     determine_all_permutations(4, {}, permutations, {});
+
     
     std::queue<long long> queue_position;
     
@@ -181,18 +192,24 @@ void determine_map_backtrack(std::map<long long, std::pair<long long, long long>
     {
         int it = 0;
         ok = true;
+        std::pair<long long, long long> offset{0, 0};
         std::map<long long, std::vector<std::function<void(std::pair<long long, long long>&)>>> reach_mappings;
         
         std::cout << "Adding center node " << center << std::endl;
         reach_mappings.insert({center, {}});
+        compute_position_for_node(center, reach_mappings, mapping, center, ok, known_points, offset);
+        
+        std::vector<long long> last_ox_oy_perpendicular_points = {};
+        
         // compute center neighbors positions based on the permutation of moves
         for (const auto& neighbor : connections[center]) {
 
             reach_mappings.insert({neighbor, {moves[permutation[it]]}});
             queue_position.push(neighbor);
+            last_ox_oy_perpendicular_points.push_back(neighbor);
             it++;
             
-            compute_position_for_node(neighbor, reach_mappings, mapping, center, ok);
+            compute_position_for_node(neighbor, reach_mappings, mapping, center, ok, known_points, offset);
             
             if (ok == false)
                 break;
@@ -204,13 +221,55 @@ void determine_map_backtrack(std::map<long long, std::pair<long long, long long>
         // fan out the computation of positions
         // TO DO: Fix this walk, right now it walks in the wrong manner
         
-        std::queue<long long> unpaired_neighbors;
-        
-        while (ok == true && !queue_position.empty()) 
+        while (ok == true && reach_mappings.size() != connections.size()) 
         {
             // based on the neighbors of the current postion, determine their location. 
             // if I have 2 neighboring edges I know the mapping of, I can compute the neighbor pos
             
+            // in this situation we had a mini square already fitted, we can also assert by static reach_mappings is a perfect sqrt
+            if (queue_position.empty())
+            {
+                std::cout << "Reached sub-square " << std::sqrt(reach_mappings.size()) << std::endl;
+                std::cout << "Expanding sub-square" << std::endl;
+                
+                if (std::sqrt(reach_mappings.size()) != static_cast<long long>(std::sqrt(reach_mappings.size())))
+                {
+                    throw std::runtime_error("Reach mappings size is not a perfect square. Hypotesis failed.");
+                }
+                
+                std::vector<long long> new_ox_oy_perpendicular_points = {};
+                
+                for (const auto& point : last_ox_oy_perpendicular_points)
+                {
+                    for (const auto& neighbor_of_point : connections[point])
+                    {
+                        if (reach_mappings.find(neighbor_of_point) == reach_mappings.end())
+                        {
+                            // reach lists are relative to the center, so extend the axis path by one step
+                            auto reach_list = reach_mappings[point];
+                            reach_list.push_back(reach_list.front());
+                            reach_mappings.insert({neighbor_of_point, reach_list});
+                            compute_position_for_node(neighbor_of_point, reach_mappings, mapping, center, ok, known_points, offset);
+                            if (ok == false)
+                                break;
+                            new_ox_oy_perpendicular_points.push_back(neighbor_of_point);
+                            queue_position.push(neighbor_of_point);
+                        }
+                    }
+                    if (ok == false)
+                        break;
+                }
+                
+                last_ox_oy_perpendicular_points = new_ox_oy_perpendicular_points;
+
+                if (ok == false || queue_position.empty())
+                {
+                    ok = false;
+                    break;
+                }
+            }
+            
+            std::cout << "Queued positons: " << queue_position.size() << std::endl;
             auto next = queue_position.front();
             queue_position.pop();
             
@@ -220,50 +279,111 @@ void determine_map_backtrack(std::map<long long, std::pair<long long, long long>
                 {
                     std::vector<std::function<void(std::pair<long long, long long>&)>> moves_to_apply;
                     
-                    auto visited_neighbors_count = 0;
-                    for (const auto& neighbor_of_neighbor : connections[neighbor]) {
-                        if (reach_mappings.find(neighbor_of_neighbor) != reach_mappings.end()) {
-                            visited_neighbors_count++;
-                            for (const auto& move : reach_mappings[neighbor_of_neighbor]) {
-                                moves_to_apply.push_back(move);
+                    std::vector<long long> known_neighbors;
+                    for (const auto other : connections.at(neighbor)) {
+                        if (reach_mappings.count(other))
+                            known_neighbors.push_back(other);
+                    }
+
+                    const auto distance = [](const auto& a, const auto& b) {
+                        return std::abs(a.first - b.first) + std::abs(a.second - b.second);
+                    };
+                    std::pair<long long, long long> target;
+                    bool found_corner = false;
+                    for (std::size_t i = 0; i < known_neighbors.size() && !found_corner; ++i) {
+                        const auto a_id = known_neighbors[i];
+                        const auto& a = mapping.at(a_id);
+                        for (std::size_t j = i + 1; j < known_neighbors.size() && !found_corner; ++j) {
+                            const auto b_id = known_neighbors[j];
+                            const auto& b = mapping.at(b_id);
+                            for (const auto common : connections.at(a_id)) {
+                                if (!reach_mappings.count(common) || !connections.at(b_id).count(common))
+                                    continue;
+
+                                const auto& k = mapping.at(common);
+                                // The two edges out of K must be perpendicular.
+                                if (distance(a, k) != 1 || distance(b, k) != 1
+                                    || a.first == b.first || a.second == b.second) {
+                                    std::cerr << "Invalid square for node " << neighbor << std::endl;
+                                    ok = false;
+                                    break;
+                                }
+                                target = {a.first + b.first - k.first, a.second + b.second - k.second};
+                                found_corner = true;
+                                break;
                             }
+                            if (!ok)
+                                break;
                         }
-                        if (visited_neighbors_count == 2)
+                        if (!ok)
                             break;
                     }
-                
+                    if (!ok)
+                        break;
+                    if (!found_corner)
+                        continue;
+                    for (const auto other : known_neighbors) {
+                        if (distance(target, mapping.at(other)) != 1) {
+                            std::cerr << "Node " << neighbor << " is not adjacent to " << other << std::endl;
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if (!ok)
+                        break;
+
+                    const auto origin = mapping[center];
+                    for (long long dx = target.first - origin.first; dx > 0; --dx) moves_to_apply.push_back(move_right);
+                    for (long long dx = target.first - origin.first; dx < 0; ++dx) moves_to_apply.push_back(move_left);
+                    for (long long dy = target.second - origin.second; dy > 0; --dy) moves_to_apply.push_back(move_down);
+                    for (long long dy = target.second - origin.second; dy < 0; ++dy) moves_to_apply.push_back(move_up);
+                    // std::cout << "Moves to apply: " << moves_to_apply.size() << std::endl;
                     reach_mappings.insert({neighbor, moves_to_apply});
-                    compute_position_for_node(neighbor, reach_mappings, mapping, center, ok);
+                    compute_position_for_node(neighbor, reach_mappings, mapping, center, ok, known_points, offset);
                     
-                    if (ok == false)
+                    if (ok == false) 
                     {
                         break;
                     }
                     queue_position.push(neighbor);
                 }
-                else if (reach_mappings.find(neighbor) != reach_mappings.end())
-                {
-                    // if connection doesn't have 2 known neighbors it means we need to head the same direction
-                    // make sure the current node has a list of one single unique move first
-                    unpaired_neighbors.push(neighbor);
-                }
+
             }
         }
         
-        if (reach_mappings.size() != connections.size())
-        {
-            std::cerr << "Incomplete mapping, reach_mappings size: " << reach_mappings.size() << " connections size: " << connections.size() << std::endl;
-            ok = false;
-        }
         
-        if (ok == false) 
+        if (ok)
+        {
+            // An anchor may have matched before a nonzero offset was found.
+            for (const auto& [node, known] : known_points)
+            {
+                const auto position = mapping.find(node);
+                if (position == mapping.end()
+                    || position->second.first + offset.first != known.first
+                    || position->second.second + offset.second != known.second)
+                {
+                    std::cerr << "Final offset does not match reference light " << node << std::endl;
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if (ok == false)
         {
             mapping = map_backup;
             while (!queue_position.empty()) queue_position.pop();
             reach_mappings.clear();
+            last_ox_oy_perpendicular_points.clear();
         }
-        
-        
+        else
+        {
+            for (auto& entry : mapping)
+            {
+                entry.second.first += offset.first;
+                entry.second.second += offset.second;
+            }
+            break;
+        }
     }
     if (ok == false)
     {
@@ -290,6 +410,8 @@ std::map<long long, std::pair<long long, long long>> determine_map(std::map<long
 void solve(std::ifstream& input)
 {
     auto connections = read_connections(input);
+    
+    std::cout << "Map square: " << std::sqrt(connections.size()) << std::endl;
     
     auto center = edge_walk_find_center(connections);
     
