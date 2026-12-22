@@ -405,6 +405,8 @@ std::optional<std::pair<long long, long long>> determine_target_position(std::ma
     return result;
 }
 
+
+// Disclosure: LinearSystem solution for Part 2 was written by AI
 void solve(std::ifstream& input)
 {
     std::map<std::string, std::vector<std::shared_ptr<MapNode>>> nodes;
