@@ -1,4 +1,6 @@
 build/
 build-debug/
+build-release/
 input.txt
 output.txt
+output2.txt
